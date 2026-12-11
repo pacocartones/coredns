@@ -228,7 +228,7 @@ func octalToDecimalEscapes(s string) string {
 		}
 		if i+3 < len(s) {
 			if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
-				fmt.Fprintf(&sb, "\\%03d", n)
+				fmt.Fprintf(&sb, "\\%03o", n)
 				i += 3
 				continue
 			}
