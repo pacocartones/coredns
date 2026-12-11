@@ -74,6 +74,9 @@ func TestSetup(t *testing.T) {
 		{`cache 1 example.nl {
 				prefetch 0 blurp
 			}`, true, defaultCap, defaultCap, maxTTL, minNTTL, maxTTL, minTTL, 0},
+		{`cache 1 example.nl {
+				prefetch 10 -1m
+			}`, true, defaultCap, defaultCap, maxTTL, minNTTL, maxTTL, minTTL, 0},
 		{`cache
 		  cache`, true, defaultCap, defaultCap, maxTTL, minNTTL, maxTTL, minTTL, 0},
 	}
