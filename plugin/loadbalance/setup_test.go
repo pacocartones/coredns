@@ -49,6 +49,9 @@ func TestSetup(t *testing.T) {
 		{`loadbalance weighted wfile {
                                                     reload 30s  a
                                                  } `, true, "", "unexpected argument", -1},
+		{`loadbalance weighted wfile {
+                                                    reload -1s
+                                                 } `, true, "", "invalid negative reload duration", -1},
 	}
 
 	for i, test := range tests {
