@@ -120,7 +120,7 @@ func fetchServiceRegistrations(n Nomad, serviceName, namespace string) ([]*api.S
 // the server answers SERVFAIL for the returned rcode.
 func handleServiceLookupError(ctx context.Context, namespace string) (int, error) {
 	requestFailedCount.WithLabelValues(metrics.WithServer(ctx), namespace).Inc()
-	return dns.RcodeServerFailure, nil
+	return dns.RcodeSuccess, nil
 }
 
 func addServiceResponses(m *dns.Msg, svcRegistrations []*api.ServiceRegistration, header dns.RR_Header, qtype uint16, originalQName string, ttl uint32) error {
