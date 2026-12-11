@@ -109,9 +109,6 @@ func parse(c *caddy.Controller) (*lbFuncs, error) {
 				if err != nil {
 					return nil, c.Errf("invalid reload duration '%s'", t[0])
 				}
-				if lb.weighted.reload < 0 {
-					return nil, c.Errf("invalid negative reload duration '%s'", t[0])
-				}
 			case "limit_answers":
 				if lb.limitAnswers != 0 {
 					return nil, c.Err("limit_answers may only be specified once")
