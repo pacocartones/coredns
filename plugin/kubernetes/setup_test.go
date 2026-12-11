@@ -400,6 +400,34 @@ kubernetes cluster.local`,
 			fall.Zero,
 			time.Second * 1,
 		},
+		{
+			`kubernetes coredns.local {
+        startup_timeout 0s
+}`,
+			true,
+			"startup_timeout must be positive",
+			-1,
+			0,
+			"",
+			"",
+			podModeDisabled,
+			fall.Zero,
+			defaultStartupTimeout,
+		},
+		{
+			`kubernetes coredns.local {
+        startup_timeout -1s
+}`,
+			true,
+			"startup_timeout must be positive",
+			-1,
+			0,
+			"",
+			"",
+			podModeDisabled,
+			fall.Zero,
+			defaultStartupTimeout,
+		},
 	}
 
 	for i, test := range tests {
