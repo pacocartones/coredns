@@ -158,7 +158,7 @@ func cacheParse(c *caddy.Controller) (*Cache, error) {
 					if err != nil {
 						return nil, err
 					}
-					if dur < 0 {
+					if dur > 0 {
 						return nil, errors.New("invalid negative duration for prefetch")
 					}
 					ca.duration = dur
