@@ -25,13 +25,12 @@ type Pair struct {
 	Private crypto.Signer
 }
 
-// keyParse reads the public and private keys from disk and returns them per origin. Keys named
-// with "file" sign every origin; keys found with "directory" only sign the origin in their name.
-func keyParse(c *caddy.Controller, origins []string) ([][]Pair, error) {
+// keyParse reads the public and private key from disk.
+func keyParse(c *caddy.Controller) ([]Pair, error) {
 	if !c.NextArg() {
 		return nil, c.ArgErr()
 	}
-	keys := make([][]Pair, len(origins))
+	pairs := []Pair{}
 	config := dnsserver.GetConfig(c)
 
 	switch c.Val() {
@@ -57,9 +56,7 @@ func keyParse(c *caddy.Controller, origins []string) ([][]Pair, error) {
 			if err != nil {
 				return nil, err
 			}
-			for i := range keys {
-				keys[i] = append(keys[i], pair)
-			}
+			pairs = append(pairs, pair)
 		}
 	case "directory":
 		ds := c.RemainingArgs()
@@ -77,30 +74,17 @@ func keyParse(c *caddy.Controller, origins []string) ([][]Pair, error) {
 				return nil, err
 			}
 			for _, k := range ks {
-				// K<name>+<alg>+<id>.key: skip keys of zones we don't sign.
-				name, _, _ := strings.Cut(strings.TrimPrefix(filepath.Base(k), "K"), "+")
-				var owners []int
-				for i, origin := range origins {
-					if strings.EqualFold(dns.Fqdn(name), origin) {
-						owners = append(owners, i)
-					}
-				}
-				if len(owners) == 0 {
-					continue
-				}
 				base := strings.TrimSuffix(k, ".key")
 				pair, err := readKeyPair(base+".key", base+".private")
 				if err != nil {
 					return nil, err
 				}
-				for _, i := range owners {
-					keys[i] = append(keys[i], pair)
-				}
+				pairs = append(pairs, pair)
 			}
 		}
 	}
 
-	return keys, nil
+	return pairs, nil
 }
 
 func readKeyPair(public, private string) (Pair, error) {
