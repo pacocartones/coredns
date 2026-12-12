@@ -93,7 +93,7 @@ func keyParse(c *caddy.Controller, origins []string) ([][]Pair, error) {
 				if err != nil {
 					return nil, err
 				}
-				for _, i := range owners {
+				for i := range keys {
 					keys[i] = append(keys[i], pair)
 				}
 			}
