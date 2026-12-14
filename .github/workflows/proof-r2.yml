@@ -1,0 +1,38 @@
+name: proof-r2
+on:
+  push:
+    branches: ['pc/coredns-*-r2-checks']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: .go-version
+      - name: gofmt and vet
+        run: |
+          test -z "$(gofmt -l plugin/nomad | tee /dev/stderr)"
+          go vet ./plugin/nomad
+      - name: Green, ten times
+        run: go test -race -count=10 ./plugin/nomad
+      - name: Mutant, nil error, ten times
+        if: always()
+        run: |
+          sed -i 's/return dns.RcodeServerFailure, err$/return dns.RcodeServerFailure, nil/' plugin/nomad/nomad.go
+          git diff --exit-code --stat && exit 1
+          if go test -count=10 ./plugin/nomad > out.txt; then exit 1; fi
+          cat out.txt
+          git checkout plugin/nomad/nomad.go
+      - name: The tests on master, once
+        if: always()
+        run: |
+          git fetch -q --depth 1 origin a26697a39c127e468a04ecfcb37e5dbf9938b3ae
+          git checkout -q FETCH_HEAD -- plugin/nomad/nomad.go
+          if go test ./plugin/nomad > out.txt; then exit 1; fi
+          cat out.txt
