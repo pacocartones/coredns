@@ -1,0 +1,52 @@
+name: proof-r2
+on:
+  push:
+    branches: ['pc/coredns-*-r2-checks']
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: .go-version
+      - name: gofmt and vet
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then test -z "$(gofmt -l plugin/sign | tee /dev/stderr)"; fi
+          go vet ./plugin/sign
+      - name: Green, ten times
+        run: go test -race -count=10 ./plugin/sign
+      - name: Mutant, no guard in Sign
+        if: always()
+        run: |
+          sed -i 's/if len(s.keys) == 0 {/if false {/' plugin/sign/signer.go
+          git diff --exit-code --stat && exit 1
+          if go test -count=10 ./plugin/sign > out.txt; then exit 1; fi
+          grep -E '^ *--- FAIL|_test.go:|build failed' out.txt
+          git checkout plugin/sign/signer.go
+      - name: Mutant, cut at the first plus
+        if: always()
+        run: |
+          sed -i 's/fields\[:max(1, len(fields)-2)\]/fields[:1]/' plugin/sign/keys.go
+          git diff --exit-code --stat && exit 1
+          if go test -count=10 ./plugin/sign > out.txt; then exit 1; fi
+          grep -E '^ *--- FAIL|_test.go:|build failed' out.txt
+          git checkout plugin/sign/keys.go
+      - name: Man page builds from the README
+        if: runner.os == 'Linux'
+        run: |
+          touch plugin/sign/README.md
+          make -f Makefile.doc man/coredns-sign.7
+          git diff man
