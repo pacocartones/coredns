@@ -44,9 +44,17 @@ jobs:
           if go test -count=10 ./plugin/sign > out.txt; then exit 1; fi
           grep -E '^ *--- FAIL|_test.go:|build failed' out.txt
           git checkout plugin/sign/keys.go
-      - name: Man page builds from the README
-        if: runner.os == 'Linux'
+      - name: The tests on the PR head, ten times
+        if: always()
         run: |
-          touch plugin/sign/README.md
-          make -f Makefile.doc man/coredns-sign.7
-          git diff man
+          git fetch -q --depth 1 origin 0ba3948699d8ec9b429cb0228ee7696eac1aef80
+          git checkout -q FETCH_HEAD -- plugin/sign/keys.go plugin/sign/setup.go plugin/sign/signer.go
+          if go test -count=10 ./plugin/sign > out.txt; then exit 1; fi
+          cat out.txt
+      - name: The tests on master, once
+        if: always()
+        run: |
+          git fetch -q --depth 1 origin a26697a39c127e468a04ecfcb37e5dbf9938b3ae
+          git checkout -q FETCH_HEAD -- plugin/sign/keys.go plugin/sign/setup.go plugin/sign/signer.go
+          if go test ./plugin/sign > out.txt; then exit 1; fi
+          cat out.txt

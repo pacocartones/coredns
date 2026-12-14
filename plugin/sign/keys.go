@@ -109,6 +109,7 @@ func readKeyPair(public, private string) (Pair, error) {
 	if err != nil {
 		return Pair{}, err
 	}
+	defer rk.Close()
 	b, err := io.ReadAll(rk)
 	if err != nil {
 		return Pair{}, err
@@ -129,6 +130,7 @@ func readKeyPair(public, private string) (Pair, error) {
 	if err != nil {
 		return Pair{}, err
 	}
+	defer rp.Close()
 	privkey, err := dnskey.(*dns.DNSKEY).ReadPrivateKey(rp, private)
 	if err != nil {
 		return Pair{}, err
