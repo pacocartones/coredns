@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -25,10 +24,6 @@ type Pair struct {
 	KeyTag  uint16
 	Private crypto.Signer
 }
-
-// keyFile matches K<name>+<alg>+<id>.key, where <name> can hold a "+" too. Keys with any other name
-// are only used when listed with "file".
-var keyFile = regexp.MustCompile(`^K(.+)\+\d+\+\d+\.key$`)
 
 // keyParse reads the public and private keys from disk and returns them per origin. Keys named
 // with "file" sign every origin; keys found with "directory" only sign the origin in their name.
@@ -82,12 +77,9 @@ func keyParse(c *caddy.Controller, origins []string) ([][]Pair, error) {
 				return nil, err
 			}
 			for _, k := range ks {
-				m := keyFile.FindStringSubmatch(filepath.Base(k))
-				if m == nil {
-					continue
-				}
-				// Skip keys of zones we don't sign.
-				name := m[1]
+				// K<name>+<alg>+<id>.key: skip keys of zones we don't sign. The name can hold a "+" too.
+				fields := strings.Split(strings.TrimPrefix(filepath.Base(k), "K"), "+")
+				name := strings.Join(fields[:max(1, len(fields)-2)], "+")
 				var owners []int
 				for i, origin := range origins {
 					if strings.EqualFold(dns.Fqdn(name), origin) {
