@@ -1,0 +1,76 @@
+name: proof-cd1
+on:
+  push:
+    branches: ['pc/cd1-checks']
+permissions:
+  contents: read
+jobs:
+  leg:
+    name: ${{ matrix.leg }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {leg: green, os: ubuntu-latest, ref: 1df190545592025e5890e411f522d796c8d0e0fc}
+          - {leg: green, os: windows-latest, ref: 1df190545592025e5890e411f522d796c8d0e0fc}
+          - {leg: red, os: ubuntu-latest, ref: daa1a42bef871e4a3d490bff61da198a3e79e889}
+          - {leg: revert, os: ubuntu-latest, ref: 1758ea14b02ad5b9396e41a7d10152510f8f24ac}
+          - {leg: master, os: ubuntu-latest, ref: 1df190545592025e5890e411f522d796c8d0e0fc}
+          - {leg: noguard, os: ubuntu-latest, ref: 1df190545592025e5890e411f522d796c8d0e0fc}
+          - {leg: anyfields, os: ubuntu-latest, ref: 1df190545592025e5890e411f522d796c8d0e0fc}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the leg
+        env:
+          LEG: ${{ matrix.leg }}
+          REF: ${{ matrix.ref }}
+        run: |
+          cp plugin/sign/neighbours_test.go "$RUNNER_TEMP/n.txt"
+          git fetch -q --depth 1 origin "$REF"
+          git checkout -q --detach FETCH_HEAD
+          echo "LEG $LEG tests $(git rev-parse HEAD)"
+          if [ "$LEG" = master ]; then
+            git fetch -q --depth 1 origin 16061b8e581a72d0edb19e158335f4e10c359939
+            git checkout -q FETCH_HEAD -- plugin/sign/keys.go plugin/sign/setup.go plugin/sign/signer.go
+          fi
+          if [ "$LEG" = noguard ]; then
+            sed -i 's/if len(s.keys) == 0 {/if false {/' plugin/sign/signer.go
+            git diff --exit-code --stat && exit 1
+          fi
+          if [ "$LEG" = anyfields ]; then
+            sed -i 's/^var keyFile = .*/var keyFile = regexp.MustCompile("^K(.+)[+][^+]+[+][^+]+[.]key$")/' plugin/sign/keys.go
+            git diff --exit-code --stat && exit 1
+          fi
+          git status -s
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: .go-version
+      - name: gofmt and vet
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then test -z "$(gofmt -l plugin/sign | tee /dev/stderr)"; fi
+          go vet ./plugin/sign
+      - name: Plugin tests, ten times
+        run: |
+          rc=0
+          go test -race -count=10 -json ./plugin/sign > out.json || rc=$?
+          echo "EXIT $rc"
+          echo "TALLY"
+          jq -r 'select(.Test != null and (.Action == "fail" or .Action == "pass")) | .Action + " " + .Test' out.json | sort | uniq -c | grep -E ' fail |KeyParseDirectory|WithoutKeys' || true
+          go test -count=1 ./plugin/sign || true
+          if [ "${{ matrix.leg }}" = green ]; then exit $rc; fi
+          [ "$rc" -ne 0 ]
+      - name: Neighbouring cases
+        if: matrix.leg == 'green' || matrix.leg == 'red'
+        run: |
+          cp "$RUNNER_TEMP/n.txt" plugin/sign/neighbours_test.go
+          rc=0
+          go test -count=1 -v -run Neighbour ./plugin/sign || rc=$?
+          if [ "${{ matrix.leg }}" = green ]; then exit $rc; fi
+          [ "$rc" -ne 0 ]
