@@ -1,0 +1,46 @@
+name: proof-caza124-disk
+on:
+  push:
+    branches: ['pc/caza124-disk']
+permissions:
+  contents: read
+jobs:
+  binary:
+    name: disk ${{ matrix.leg.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - {name: base, ref: 16061b8e581a72d0edb19e158335f4e10c359939}
+          - {name: WE1-green, ref: 5d6343e98bce5eb2300bed2e53ccc99d8a57b520}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - env: {REF: "${{ matrix.leg.ref }}"}
+        run: git fetch -q --depth 1 origin "$REF" && git checkout -q --detach FETCH_HEAD && git rev-parse HEAD
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with: {go-version-file: .go-version}
+      - run: go build -o coredns .
+      - name: Sign on a small disk, age the signature, start again
+        run: |
+          set +e
+          mkdir -p run/disk && cp plugin/sign/testdata/K* run/ && cd run
+          sudo mount -t tmpfs -o size=1536k,mode=1777 tmpfs disk
+          { printf '$TTL 30M\n$ORIGIN miek.nl.\n@ IN SOA linode.atoom.net. miek.miek.nl. ( 1282630060 4H 1H 7D 4H )\n IN NS linode.atoom.net.\n'; for i in $(seq -w 0 1999); do echo "host$i IN A 192.0.2.1"; done; } > db.miek.nl
+          printf 'miek.nl:1053 {\n  file disk/db.miek.nl.signed\n  sign db.miek.nl {\n    key file Kmiek.nl.+013+59725\n    directory disk\n  }\n}\n' > Corefile
+          check() { echo "   A records in the signed zone: $(grep -c 'IN.A.192.0.2.1' disk/db.miek.nl.signed), files: $(ls disk | wc -l)"; }
+          run() {
+            timeout 6 ../coredns > log 2>&1 & sleep 3
+            echo "== $1"
+            for h in host0000 host1999; do echo "   $h: $(dig +tries=1 +time=1 @127.0.0.1 -p 1053 $h.miek.nl A | grep -oE 'status: [A-Z]+|timed out|refused' | head -1)"; done
+            wait; grep -aE 'plugin/(sign|file)|rror' log | cut -c1-250; check
+          }
+          run "start 1, no signed zone yet"
+          run "start 2, signed zone is there"
+          old=$(date -u -d '-20 days' +%Y%m%d%H%M%S)
+          sed -E "s/(RRSIG[[:space:]]+SOA [0-9]+ [0-9]+ [0-9]+ [0-9]+) [0-9]{14}/\1 $old/" disk/db.miek.nl.signed > aged && cat aged > disk/db.miek.nl.signed
+          run "start 3, the signature is old"
+          run "start 4"
+          exit 0
