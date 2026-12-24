@@ -1,7 +1,6 @@
 package sign
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -20,21 +19,16 @@ func (s *Signer) write(z *file.Zone) error {
 		return err
 	}
 
-	err = write(f, z)
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	if err := write(f, z); err != nil {
+		f.Close()
+		return err
 	}
-	if err == nil {
-		err = os.Rename(f.Name(), filepath.Join(s.directory, s.signedfile))
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
+
+	f.Close()
+	return os.Rename(f.Name(), filepath.Join(s.directory, s.signedfile))
 }
 
-func write(out io.Writer, z *file.Zone) error {
-	w := bufio.NewWriter(out) // keeps the first write error, Flush returns it
+func write(w io.Writer, z *file.Zone) error {
 	if _, err := io.WriteString(w, z.SOA.String()); err != nil {
 		return err
 	}
@@ -58,10 +52,7 @@ func write(out io.Writer, z *file.Zone) error {
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return w.Flush()
+	return err
 }
 
 // Parse parses the zone in filename and returns a new Zone or an error. This
