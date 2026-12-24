@@ -128,7 +128,6 @@ func (s *Signer) resign() error {
 	if err != nil && os.IsNotExist(err) {
 		return err
 	}
-	defer rd.Close()
 
 	now := time.Now().UTC()
 	return resign(rd, now)
