@@ -1,6 +1,7 @@
 package sign
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -40,6 +41,36 @@ func TestFileParse(t *testing.T) {
 	key := apex.Type(dns.TypeDNSKEY)
 	if key != nil {
 		t.Errorf("Expected no DNSKEYs, but got %d", len(key))
+	}
+}
+
+// fullWriter is a disk with room for n more bytes.
+type fullWriter struct{ n int }
+
+func (f *fullWriter) Write(p []byte) (int, error) {
+	if len(p) > f.n {
+		n := f.n
+		f.n = 0
+		return n, errors.New("no space left on device")
+	}
+	f.n -= len(p)
+	return len(p), nil
+}
+
+func TestWriteDiskFull(t *testing.T) {
+	f, err := os.Open("testdata/db.miek.nl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z, err := Parse(f, "miek.nl.", "testdata/db.miek.nl")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// There is room for the SOA record, but not for the rest of the zone.
+	if err := write(&fullWriter{n: len(z.SOA.String()) + 1}, z); err == nil {
+		t.Error("Expected an error when only a part of the zone is written, got none")
 	}
 }
 
