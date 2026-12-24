@@ -1,0 +1,93 @@
+name: proof-caza124
+on:
+  push:
+    branches: ['pc/caza124-checks']
+permissions:
+  contents: read
+jobs:
+  unit:
+    name: ${{ matrix.leg.name }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        leg:
+          - {name: RS1-red, ref: 1985249b0b51c17b237e8a7a1534e4002fdec989}
+          - {name: RS1-green, ref: 2a9305b9adb4da4b9c96f3c537de76235e3ba0d0}
+          - {name: RS1-revert, ref: b4f1c5a6f35c51a476085ebffc76bbb705a607fc}
+          - {name: WE1-red, ref: 4cd9d144ec0f7357ea958db40eba7db9f7d54dc3}
+          - {name: WE1-green, ref: 5d6343e98bce5eb2300bed2e53ccc99d8a57b520}
+          - {name: WE1-revert, ref: 8241cacd1c69c009b9a770f4de790f2f4389e7e1}
+          - {name: base, ref: 16061b8e581a72d0edb19e158335f4e10c359939}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - name: Check out the leg
+        env: {REF: "${{ matrix.leg.ref }}"}
+        run: |
+          cp proof/probe_test.go.txt "$RUNNER_TEMP/probe.txt"
+          git fetch -q --depth 1 origin "$REF"
+          git checkout -q --detach FETCH_HEAD
+          echo "LEG ${{ matrix.leg.name }} tests $(git rev-parse HEAD)"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with: {go-version-file: .go-version}
+      - name: gofmt and vet
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then test -z "$(gofmt -l plugin/sign | tee /dev/stderr)"; fi
+          go vet ./plugin/sign
+      - name: Plugin tests, ten times
+        run: |
+          rc=0
+          go test -race -count=10 -json ./plugin/sign > out.json || rc=$?
+          echo "EXIT $rc"
+          jq -r 'select(.Test != null and (.Action == "fail" or .Action == "pass")) | .Action + " " + .Test' out.json | sort | uniq -c | grep -E 'fail |ResignReplaces|DiskFull' || true
+          go test -count=1 ./plugin/sign || true
+          case "${{ matrix.leg.name }}" in
+            *green|base) exit $rc ;;
+          esac
+      - name: Odd inputs
+        if: contains('base RS1-green WE1-green', matrix.leg.name)
+        run: |
+          cp "$RUNNER_TEMP/probe.txt" plugin/sign/probe_test.go
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p "$RUNNER_TEMP/disk"
+            sudo mount -t tmpfs -o size=1536k,mode=1777 tmpfs "$RUNNER_TEMP/disk"
+            export PROBE_DISK="$RUNNER_TEMP/disk"
+          fi
+          go test -count=1 -v -run Probe ./plugin/sign | sed 's/^ *probe_test.go:[0-9]*: //' || true
+  binary:
+    name: binary ${{ matrix.leg.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - {name: base, ref: 16061b8e581a72d0edb19e158335f4e10c359939}
+          - {name: RS1-green, ref: 2a9305b9adb4da4b9c96f3c537de76235e3ba0d0}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - env: {REF: "${{ matrix.leg.ref }}"}
+        run: git fetch -q --depth 1 origin "$REF" && git checkout -q --detach FETCH_HEAD && git rev-parse HEAD
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with: {go-version-file: .go-version}
+      - run: go build -o coredns.exe .
+      - name: Sign, age the signature, start again
+        run: |
+          mkdir run && cp plugin/sign/testdata/* run/ && cd run
+          printf 'miek.nl:1053 {\n  file db.miek.nl.signed\n  sign db.miek.nl {\n    key file Kmiek.nl.+013+59725\n    directory .\n  }\n}\n' > Corefile
+          timeout 8 ../coredns.exe > one.log 2>&1 || true
+          echo "== first start"; grep -a plugin/sign one.log || cat one.log
+          # make the inception of the SOA signature 20 days older
+          old=$(date -u -d '-20 days' +%Y%m%d%H%M%S)
+          sed -i -E "s/(RRSIG[[:space:]]+SOA [0-9]+ [0-9]+ [0-9]+ [0-9]+) [0-9]{14}/\1 $old/" db.miek.nl.signed
+          for n in 2 3; do
+            timeout 8 ../coredns.exe > $n.log 2>&1 || true
+            echo "== start $n"; grep -a plugin/sign $n.log || cat $n.log
+          done
+          ls -l | grep signed
